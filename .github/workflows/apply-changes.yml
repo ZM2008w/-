@@ -8,7 +8,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          curl -L --fail -o /tmp/p.zip "https://aka.doubaocdn.com/s/ypdxUxEx9K"
+          curl -L --fail -o /tmp/p.zip "https://aka.doubaocdn.com/s/UePdUPHMi6
+"
           unzip -o -q /tmp/p.zip -d .
           rm -f lib/services/device_info_service.dart lib/ui/widgets/car_left_player_panel.dart lib/ui/pages/rhythm_game/rhythm_game_page.dart lib/ui/pages/rhythm_game/rhythm_beat_engine.dart
           git config user.name bot
