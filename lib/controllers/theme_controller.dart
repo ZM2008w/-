@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../ui/adaptive_layout.dart';
 
 /// 全局个性化设置控制器。
 ///
@@ -27,7 +26,6 @@ class ThemeController extends ChangeNotifier {
   static const _bgEnabledKey = 'theme.bg_enabled';
   static const _bgImagePathKey = 'theme.bg_image_path';
   static const _bgOpacityKey = 'theme.bg_opacity';
-  static const _landscapeEnabledKey = 'theme.landscape_enabled';
   static const _fontScaleKey = 'theme.font_scale';
   static const _themeModeKey = 'theme.mode';
   static const _liquidGlassEnabledKey = 'theme.liquid_glass_enabled';
@@ -52,12 +50,10 @@ class ThemeController extends ChangeNotifier {
   bool _backgroundEnabled = false;
   String? _backgroundImagePath;
   double _backgroundOpacity = 0.15;
-  bool _landscapeEnabled = false;
   double _fontScale = 1.0;
   bool _liquidGlassEnabled = true;
 
-  bool? _lastAppliedIsTablet;
-  bool? _lastAppliedLandscapeEnabled;
+  bool _orientationApplied = false;
 
   Color get seedColor => _seedColor;
   ThemeMode get themeMode => _themeMode;
@@ -69,7 +65,6 @@ class ThemeController extends ChangeNotifier {
   bool get backgroundEnabled => _backgroundEnabled;
   String? get backgroundImagePath => _backgroundImagePath;
   double get backgroundOpacity => _backgroundOpacity;
-  bool get landscapeEnabled => _landscapeEnabled;
 
   double get fontScale => _fontScale;
   bool get liquidGlassEnabled => _liquidGlassEnabled;
@@ -86,7 +81,6 @@ class ThemeController extends ChangeNotifier {
     }
     _backgroundEnabled = prefs.getBool(_bgEnabledKey) ?? false;
     _backgroundImagePath = prefs.getString(_bgImagePathKey);
-    _landscapeEnabled = prefs.getBool(_landscapeEnabledKey) ?? false;
       _fontScale = prefs.getDouble(_fontScaleKey) ?? 1.0;
     final opacity = prefs.getDouble(_bgOpacityKey);
     if (opacity != null) {
@@ -101,7 +95,7 @@ class ThemeController extends ChangeNotifier {
         _ => ThemeMode.system,
       };
     }
-    applyOrientations(AdaptiveLayout.isTabletByPlatform());
+    applyOrientations();
     notifyListeners();
 
     // 预缓存自定义背景图，避免页面切换时出现纯色闪烁
@@ -147,16 +141,6 @@ class ThemeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 开启/关闭横屏模式。
-  Future<void> setLandscapeEnabled(bool enabled, bool isTablet) async {
-    if (_landscapeEnabled == enabled) return;
-    _landscapeEnabled = enabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_landscapeEnabledKey, enabled);
-    applyOrientations(isTablet);
-    notifyListeners();
-  }
-
   /// 设置全局字体大小档位。
   Future<void> setFontScale(double scale) async {
     final clamped = fontScaleOptions.contains(scale) ? scale : 1.0;
@@ -167,27 +151,13 @@ class ThemeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 动态应用屏幕方向锁定/解锁。
-  void applyOrientations(bool isTablet) {
-    if (_lastAppliedIsTablet == isTablet &&
-        _lastAppliedLandscapeEnabled == _landscapeEnabled) {
-      return;
-    }
-    _lastAppliedIsTablet = isTablet;
-    _lastAppliedLandscapeEnabled = _landscapeEnabled;
-
-    if (isTablet || _landscapeEnabled) {
-      SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.portraitDown,
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.portraitUp,
-      ]);
-    }
+  /// 强制竖屏：应用已不再提供横屏模式。
+  void applyOrientations() {
+    if (_orientationApplied) return;
+    _orientationApplied = true;
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
   }
 
   /// 设置背景图路径（null 表示清除）。

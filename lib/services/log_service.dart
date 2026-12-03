@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
 
@@ -84,6 +85,9 @@ class LogService {
   static const int maxFileDays = 7;
   static const int maxSingleFileSize = 5 * 1024 * 1024; // 5MB
 
+  /// 运行日志总开关的持久化键。
+  static const _enabledPrefKey = 'logs.enabled';
+
   final List<LogEntry> _recentEntries = [];
   final List<String> _pendingWriteBuffer = [];
   final StreamController<LogEntry> _streamController =
@@ -94,8 +98,13 @@ class LogService {
   Timer? _flushTimer;
   bool _initialized = false;
   bool _isFlushing = false;
+  bool _enabled = true;
+  bool _hooksInstalled = false;
 
   Stream<LogEntry> get logStream => _streamController.stream;
+
+  /// 运行日志总开关状态。
+  bool get enabled => _enabled;
 
   List<LogEntry> get recentEntries => List.unmodifiable(_recentEntries);
 
@@ -111,9 +120,48 @@ class LogService {
     _initialized = true;
 
     try {
-      if (logDirectoryOverride != null) {
-        _logDir = logDirectoryOverride;
-      } else {
+      final prefs = await SharedPreferences.getInstance();
+      _enabled = prefs.getBool(_enabledPrefKey) ?? true;
+    } catch (_) {
+      _enabled = true;
+    }
+
+    if (_enabled) {
+      await _ensureStorage();
+    }
+
+    _hookGlobalPrintsAndErrors();
+    if (_enabled) {
+      record('=== KA Music Log Session Started (v${AppConfig.appVersion}) ===');
+    }
+  }
+
+  /// 运行日志总开关。
+  ///
+  /// 关闭后不再捕获 [debugPrint]、不再记录内存条目，也不再写入任何日志文件；
+  /// 已经保存在磁盘上的历史日志保留不动，随时可在日志查看页清空。
+  Future<void> setEnabled(bool value) async {
+    if (_enabled == value) return;
+    _enabled = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_enabledPrefKey, value);
+    } catch (_) {}
+
+    _hookGlobalPrintsAndErrors();
+    if (value) {
+      await _ensureStorage();
+      record('=== KA Music Log Session Started (v${AppConfig.appVersion}) ===');
+    } else {
+      await flush();
+      _currentFile = null;
+    }
+  }
+
+  /// 准备日志目录与当天日志文件（仅在总开关开启时使用）。
+  Future<void> _ensureStorage() async {
+    try {
+      if (_logDir == null) {
         Directory baseDir;
         try {
           baseDir = await getApplicationSupportDirectory();
@@ -133,12 +181,11 @@ class LogService {
       // 容灾：文件系统初始化失败时降级为仅内存模式
       _logDir = null;
     }
-
-    _hookGlobalPrintsAndErrors();
-    record('=== KA Music Log Session Started (v${AppConfig.appVersion}) ===');
   }
 
   void _hookGlobalPrintsAndErrors() {
+    if (_hooksInstalled) return;
+    _hooksInstalled = true;
     final originalDebugPrint = debugPrint;
     debugPrint = (String? message, {int? wrapWidth}) {
       originalDebugPrint(message, wrapWidth: wrapWidth);
@@ -185,6 +232,7 @@ class LogService {
     LogLevel level = LogLevel.info,
     String? tag,
   }) {
+    if (!_enabled) return;
     final entry = LogEntry(
       timestamp: DateTime.now(),
       level: level,

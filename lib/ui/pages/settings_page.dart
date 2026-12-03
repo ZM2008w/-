@@ -12,6 +12,7 @@ import '../../controllers/theme_controller.dart';
 import '../../controllers/local_music_controller.dart';
 import '../../services/app_update_service.dart';
 import '../../services/cache_service.dart';
+import '../../services/log_service.dart';
 import '../../services/music_api.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
@@ -24,7 +25,6 @@ import 'personalization_settings_page.dart';
 import 'vip_info_page.dart';
 import 'playback_history_page.dart';
 import 'playback_stats_page.dart';
-import '../adaptive_layout.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
@@ -505,17 +505,6 @@ class SettingsPage extends StatelessWidget {
                     ),
                     _SettingsDivider(),
                     _SettingsSwitchTile(
-                      icon: Icons.screen_rotation_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '横屏模式',
-                      subtitle: '允许手机横屏时自动旋转（平板默认开启）',
-                      value: theme.landscapeEnabled,
-                      onChanged: (value) {
-                        theme.setLandscapeEnabled(value, AdaptiveLayout.isTablet(context));
-                      },
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
                       icon: Icons.blur_linear_rounded,
                       iconColor: colorScheme.primary,
                       title: '液态玻璃动效',
@@ -531,6 +520,8 @@ class SettingsPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 _SettingsCard(
                   children: [
+                    _LoggingSwitchTile(),
+                    _SettingsDivider(),
                     _SettingsTile(
                       icon: Icons.receipt_long_rounded,
                       iconColor: colorScheme.primary,
@@ -1271,6 +1262,34 @@ class _CacheItem extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+
+/// 运行日志总开关（日志服务不是 ChangeNotifier，这里用局部状态刷新）。
+class _LoggingSwitchTile extends StatefulWidget {
+  const _LoggingSwitchTile();
+
+  @override
+  State<_LoggingSwitchTile> createState() => _LoggingSwitchTileState();
+}
+
+class _LoggingSwitchTileState extends State<_LoggingSwitchTile> {
+  late bool _value = LogService.instance.enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSwitchTile(
+      icon: Icons.article_outlined,
+      iconColor: Theme.of(context).colorScheme.primary,
+      title: '记录运行日志',
+      subtitle: '总开关：关闭后不再捕获和写入任何日志，已保存的日志保留',
+      value: _value,
+      onChanged: (value) {
+        setState(() => _value = value);
+        LogService.instance.setEnabled(value);
+      },
     );
   }
 }

@@ -66,9 +66,8 @@ class _PlayerPageState extends State<PlayerPage> {
       unawaited(_setKeepScreenOn(true));
       _isScreenOn = true;
     }
-    // 不在此处调用 setPreferredOrientations：方向策略由 ThemeController 全局管理。
-    // 如果这里解锁方向，即使用户在设置里没开横屏模式，旋转手机时播放页也会
-    // 跟着旋转，影响竖屏体验。
+    // 不在此处调用 setPreferredOrientations：应用已固定竖屏，
+    // 方向策略统一由 ThemeController 处理。
   }
 
   @override
@@ -183,7 +182,7 @@ class _PlayerBodyState extends State<_PlayerBody> {
   final _pageController = PageController();
   var _page = 0;
   var _pageScrolling = false;
-  bool? _lastSystemUiLandscape;
+  bool _systemUiApplied = false;
 
   bool get _lyricPageVisible => _page == _lyricPage || _pageScrolling;
 
@@ -213,8 +212,7 @@ class _PlayerBodyState extends State<_PlayerBody> {
         body: SizedBox.shrink(),
       );
     }
-    final landscape = size.width > size.height;
-    _syncSystemUi(landscape);
+    _syncSystemUi();
     // 手表等极小屏（shortestSide < 300dp）：一屏放不下全部内容，
     // 播放页需要切换成"纵向可滚动 + 压缩尺寸"的布局。
     final isWatch = AdaptiveLayout.isWatchSize(size);
@@ -229,8 +227,8 @@ class _PlayerBodyState extends State<_PlayerBody> {
                 song: widget.song,
               ),
             SafeArea(
-              // 横屏时同样需要处理顶部状态栏和底部系统导航栏（如车机空调控制栏）的遮挡。
-              // 竖屏已由外层 Scaffold 处理，这里对所有方向统一保留 SafeArea。
+              // 需要处理顶部状态栏和底部系统导航栏的遮挡，外层 Scaffold 的 SafeArea
+              // 覆盖不到页面内部滚动区域，这里统一保留 SafeArea。
               child: Column(
                 children: [
                   _TopBar(
@@ -301,11 +299,11 @@ class _PlayerBodyState extends State<_PlayerBody> {
     );
   }
 
-  void _syncSystemUi(bool landscape) {
-    if (_lastSystemUiLandscape == landscape) {
+  void _syncSystemUi() {
+    if (_systemUiApplied) {
       return;
     }
-    _lastSystemUiLandscape = landscape;
+    _systemUiApplied = true;
     // 仅在 Android 上保持沉浸式全屏；iOS 上重置 SystemUiMode 会污染状态栏前景色，
     // 由本页的 StatusBarOverlay（及全局 _SystemUiOverlay）负责状态栏样式。
     if (Platform.isAndroid) {
@@ -797,7 +795,7 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
         }
 
         final compact = constraints.maxHeight < 620;
-        // 极矮横屏（某些分辨率）下：唱片区弹性缩放，控制按钮永不被挤出屏幕
+        // 矮屏（小尺寸机型/分屏）下：唱片区弹性缩放，控制按钮永不被挤出屏幕
         final tiny = constraints.maxHeight < 460;
         final artworkMaxWidth = compact ? 250.0 : 330.0;
 
@@ -832,7 +830,7 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
                 // 矮屏没有歌词预览区，评论入口同样要保留，否则会找不到。
                 _CommentEntry(player: widget.player, song: widget.song),
               ] else ...[
-                // 常规竖屏/横屏：保持原有固定尺寸布局
+                // 常规尺寸：保持原有固定尺寸布局
                 const Spacer(),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: artworkMaxWidth),

@@ -19,7 +19,6 @@ import 'services/log_service.dart';
 import 'services/download_service.dart';
 import 'services/music_audio_handler.dart';
 import 'services/music_api.dart';
-import 'ui/adaptive_layout.dart';
 import 'ui/app_theme.dart';
 import 'ui/pages/app_shell.dart';
 import 'ui/pages/login_page.dart';
@@ -254,7 +253,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    _theme.applyOrientations(AdaptiveLayout.isTablet(context));
+    _theme.applyOrientations();
     return AnimatedBuilder(
       animation: _theme,
       builder: (context, _) {
