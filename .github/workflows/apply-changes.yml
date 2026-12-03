@@ -1,0 +1,18 @@
+name: apply
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -L --fail -o /tmp/p.zip "https://aka.doubaocdn.com/s/z56o7qU7CY"
+          unzip -o -q /tmp/p.zip -d .
+          rm -f lib/services/device_info_service.dart lib/ui/widgets/car_left_player_panel.dart lib/ui/pages/rhythm_game/rhythm_game_page.dart lib/ui/pages/rhythm_game/rhythm_beat_engine.dart
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add -A
+          git commit -m "apply changes" || true
+          git push
