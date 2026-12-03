@@ -30,7 +30,6 @@ import 'search_page.dart';
 import '../../controllers/theme_controller.dart';
 import '../../controllers/download_controller.dart';
 import '../../controllers/local_music_controller.dart';
-import 'playback_history_page.dart';
 import 'settings_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -562,14 +561,13 @@ class _HomePageState extends State<HomePage> {
     }
     setState(() => _isStartingShortVideoFm = true);
     try {
-      var songs = _shortVideoFmPreviewSongs;
-      if (songs.isEmpty) {
-        songs = await widget.api.fmSongs(_shortVideoFmStation);
-        if (mounted && songs.isNotEmpty) {
-          setState(() => _shortVideoFmPreviewSongs = songs);
-        }
-      }
+      // 每次点击都重新拉取电台歌曲，与「推荐电台」页的播放行为保持一致，
+      // 不再复用 _shortVideoFmPreviewSongs 里的旧列表。
+      final songs = await widget.api.fmSongs(_shortVideoFmStation);
       if (!mounted) return;
+      if (songs.isNotEmpty) {
+        setState(() => _shortVideoFmPreviewSongs = songs);
+      }
       if (songs.isEmpty) {
         Toast.info('短视频热门歌电台暂时没有可播放歌曲');
         return;
@@ -606,10 +604,8 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final isLandscape = size.width > size.height;
-    final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
     final useNavRail = size.width >= 720;
-    final hasBottomBar = !isCarMode && !useNavRail;
+    final hasBottomBar = !useNavRail;
     final buttonBottom = bottomInset + (hasBottomBar ? 84.0 : 20.0);
 
     return Stack(
@@ -802,25 +798,14 @@ class _RecommendHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height;
-    // 车机模式专属样式仅在开启时生效，普通横屏不受影响。
-    final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
-    // 车机宽屏：三个快捷入口在卡片右侧；车机非宽屏：入口在卡片下方。
-    final isUltraWide =
-        isCarMode &&
-        size.width >= 1150 &&
-        size.height >= 600 &&
-        (size.width / size.height) > 2.0;
-
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(18, isCarMode ? 4 : 10, 0, 12),
+        padding: const EdgeInsets.fromLTRB(18, 10, 0, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!isCarMode) ...[
+              ...[
                 Padding(
                   padding: const EdgeInsets.only(right: 18),
                   child: _TopTabs(
@@ -858,54 +843,16 @@ class _RecommendHeader extends StatelessWidget {
               ],
               if (sectionIndex == 0) ...[
                 const SizedBox(height: 14),
-                if (isUltraWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 6,
-                        child: _FeatureShelf(
-                          albums: albums,
-                          player: player,
-                          onPersonalFmPlay: onPersonalFmPlay,
-                          isPersonalFmLoading: isPersonalFmLoading,
-                          personalFmPreviewSong: personalFmPreviewSong,
-                          onShortVideoFmPlay: onShortVideoFmPlay,
-                          isShortVideoFmLoading: isShortVideoFmLoading,
-                          shortVideoFmPreviewSong: shortVideoFmPreviewSong,
-                        ),
-                      ),
-                      Expanded(
-                        flex: 4,
-                        child: _CarQuickStatsPills(
-                          auth: auth,
-                          player: player,
-                          onSwitchToMyTab: () => onSectionChanged(-1),
-                          api: api,
-                          isSideBySide: true,
-                        ),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _FeatureShelf(
-                    albums: albums,
-                    player: player,
-                    onPersonalFmPlay: onPersonalFmPlay,
-                    isPersonalFmLoading: isPersonalFmLoading,
-                    personalFmPreviewSong: personalFmPreviewSong,
-                    onShortVideoFmPlay: onShortVideoFmPlay,
-                    isShortVideoFmLoading: isShortVideoFmLoading,
-                    shortVideoFmPreviewSong: shortVideoFmPreviewSong,
-                  ),
-                  if (isCarMode)
-                    _CarQuickStatsPills(
-                      auth: auth,
-                      player: player,
-                      onSwitchToMyTab: () => onSectionChanged(-1),
-                      api: api,
-                    ),
-                ],
+                _FeatureShelf(
+                  albums: albums,
+                  player: player,
+                  onPersonalFmPlay: onPersonalFmPlay,
+                  isPersonalFmLoading: isPersonalFmLoading,
+                  personalFmPreviewSong: personalFmPreviewSong,
+                  onShortVideoFmPlay: onShortVideoFmPlay,
+                  isShortVideoFmLoading: isShortVideoFmLoading,
+                  shortVideoFmPreviewSong: shortVideoFmPreviewSong,
+                ),
               ],
             ],
           ),
@@ -2072,11 +2019,6 @@ class _RadioSectionState extends State<_RadioSection> {
 
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.sizeOf(context);
-    final isLandscape = screenSize.width > screenSize.height;
-    // 电台双卡+网格布局是车机专属，普通横屏用原布局。
-    final isCarMode = isLandscape && ThemeController.instance.carModeEnabled;
-
     return FutureBuilder<_RadioData>(
       future: _future,
       builder: (context, snapshot) {
@@ -2095,102 +2037,6 @@ class _RadioSectionState extends State<_RadioSection> {
         }
         final radio = data ?? _RadioData.empty;
 
-        if (isCarMode) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                  child: _SectionHeader(
-                    title: '推荐电台',
-                    action: IconButton.filledTonal(
-                      tooltip: '刷新',
-                      onPressed: _refresh,
-                      icon: const Icon(Icons.refresh_rounded),
-                      style: IconButton.styleFrom(
-                        fixedSize: const Size.square(42),
-                        shape: const CircleBorder(),
-                      ),
-                    ),
-                  ),
-                ),
-                if (radio.recommended.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: SizedBox(
-                      height: 190,
-                      child: radio.recommended.length >= 2
-                          // 有两个及以上推荐时，并排展示两张大卡
-                          ? Row(
-                              children: [
-                                Expanded(
-                                  child: _RadioHeroCard(
-                                    station: radio.recommended[0],
-                                    loading:
-                                        _loadingStationId ==
-                                        radio.recommended[0].id,
-                                    onTap: () =>
-                                        _playStation(radio.recommended[0]),
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: _RadioHeroCard(
-                                    station: radio.recommended[1],
-                                    loading:
-                                        _loadingStationId ==
-                                        radio.recommended[1].id,
-                                    onTap: () =>
-                                        _playStation(radio.recommended[1]),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : _RadioHeroCard(
-                              station: radio.recommended.first,
-                              loading:
-                                  _loadingStationId ==
-                                  radio.recommended.first.id,
-                              onTap: () =>
-                                  _playStation(radio.recommended.first),
-                            ),
-                    ),
-                  ),
-                if (radio.recommended.length > 2) ...[
-                  const SizedBox(height: 14),
-                  _RadioStationGrid(
-                    stations: radio.recommended.skip(2).toList(),
-                    loadingStationId: _loadingStationId,
-                    onTap: _playStation,
-                  ),
-                ],
-                for (final group in radio.groups) ...[
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: _SectionHeader(
-                      title: group.name,
-                      action: Icon(
-                        Icons.radio_rounded,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _RadioStationGrid(
-                    stations: group.stations,
-                    loadingStationId: _loadingStationId,
-                    onTap: _playStation,
-                  ),
-                ],
-                if (radio.recommended.isEmpty && radio.groups.isEmpty)
-                  const _RadioEmpty(),
-              ],
-            ),
-          );
-        }
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
@@ -2369,44 +2215,6 @@ class _RadioStationRail extends StatelessWidget {
   }
 }
 
-class _RadioStationGrid extends StatelessWidget {
-  const _RadioStationGrid({
-    required this.stations,
-    required this.loadingStationId,
-    required this.onTap,
-  });
-
-  final List<FmStation> stations;
-  final String? loadingStationId;
-  final ValueChanged<FmStation> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    if (stations.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      itemCount: stations.length,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 160,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 14,
-        childAspectRatio: 0.72,
-      ),
-      itemBuilder: (context, index) {
-        final station = stations[index];
-        return _RadioStationCard(
-          station: station,
-          loading: loadingStationId == station.id,
-          onTap: () => onTap(station),
-        );
-      },
-    );
-  }
-}
 
 class _RadioStationCard extends StatelessWidget {
   const _RadioStationCard({
@@ -2763,180 +2571,6 @@ String _playCount(int? value) {
     return '${(value / 10000).toStringAsFixed(1)} 万次播放';
   }
   return '$value 次播放';
-}
-
-class _CarQuickStatsPills extends StatefulWidget {
-  const _CarQuickStatsPills({
-    required this.auth,
-    required this.player,
-    required this.onSwitchToMyTab,
-    required this.api,
-    this.isSideBySide = false,
-  });
-
-  final AuthController auth;
-  final PlayerController player;
-  final VoidCallback onSwitchToMyTab;
-  final MusicApi api;
-  final bool isSideBySide;
-
-  @override
-  State<_CarQuickStatsPills> createState() => _CarQuickStatsPillsState();
-}
-
-class _CarQuickStatsPillsState extends State<_CarQuickStatsPills> {
-  int _historyCount = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadHistoryCount();
-  }
-
-  Future<void> _loadHistoryCount() async {
-    try {
-      final count = await widget.player.getPlaybackHistoryCount();
-      if (mounted) {
-        setState(() {
-          _historyCount = count;
-        });
-      }
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: widget.isSideBySide ? 0 : 20, right: 18),
-      child: Row(
-        children: [
-          Expanded(
-            child: _PillCard(
-              title: '已播歌曲',
-              value: '$_historyCount',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => PlaybackHistoryPage(
-                    api: widget.api,
-                    auth: widget.auth,
-                    player: widget.player,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _PillCard(
-              title: '收藏歌曲',
-              value: '${widget.auth.likedCount}',
-              onTap: () {
-                if (widget.auth.likedPlaylist != null) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => PlaylistDetailPage(
-                        api: widget.api,
-                        auth: widget.auth,
-                        player: widget.player,
-                        playlist: widget.auth.likedPlaylist!,
-                      ),
-                    ),
-                  );
-                } else {
-                  Toast.info('暂无收藏歌单');
-                }
-              },
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _PillCard(
-              title: '自建歌单',
-              value: '${widget.auth.createdPlaylists.length}',
-              onTap: widget.onSwitchToMyTab,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PillCard extends StatelessWidget {
-  const _PillCard({
-    required this.title,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String title;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Material(
-      color: isDark
-          ? colorScheme.surfaceContainer
-          : Colors.white.withValues(alpha: 0.9),
-      borderRadius: BorderRadius.circular(28),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF1DB954), // Spotify Green
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      value,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        color: colorScheme.onSurface,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 Map<String, dynamic> _topAlbumToCache(TopAlbumItem album) => {

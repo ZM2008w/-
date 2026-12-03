@@ -52,58 +52,6 @@ class SettingsPage extends StatelessWidget {
     return '标准';
   }
 
-  Future<void> _selectCarModeScale(BuildContext context, ThemeController theme) async {
-    final scaleLabels = <double, String>{
-      0.85: '0.85x（紧凑 / 较低 DPI）',
-      1.0: '1.0x（标准）',
-      1.15: '1.15x（适度放大 / 默认推荐）',
-      1.3: '1.3x（大号 / 宽屏）',
-      1.5: '1.5x（特大 / 远视距）',
-    };
-
-    final selected = await showModalBottomSheet<double>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '车机界面缩放',
-                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final scale in ThemeController.carModeScaleOptions) ...[
-                  ListTile(
-                    title: Text(scaleLabels[scale] ?? '${scale}x'),
-                    trailing: theme.carModeScale == scale
-                        ? Icon(
-                            Icons.check_rounded,
-                            color: Theme.of(sheetContext).colorScheme.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(scale),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    if (selected != null) {
-      await theme.setCarModeScale(selected);
-    }
-  }
-
   Future<void> _selectFontScale(BuildContext context, ThemeController theme) async {
     final selected = await showModalBottomSheet<double>(
       context: context,
@@ -456,15 +404,6 @@ class SettingsPage extends StatelessWidget {
                       value: player.lyricBlurEnabled,
                       onChanged: player.setLyricBlurEnabled,
                     ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.sports_esports_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '播放页音乐游戏',
-                      subtitle: '在播放页右下角显示节奏小游戏入口（关闭后可防误触）',
-                      value: player.playerGameEnabled,
-                      onChanged: player.setPlayerGameEnabled,
-                    ),
                     if (player.isDesktopLyricsSupported) ...[
                       _SettingsDivider(),
                       _SettingsSwitchTile(
@@ -575,25 +514,6 @@ class SettingsPage extends StatelessWidget {
                         theme.setLandscapeEnabled(value, AdaptiveLayout.isTablet(context));
                       },
                     ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.directions_car_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '车机模式',
-                      subtitle: '横屏时使用左侧播放面板布局并放大文字',
-                      value: theme.carModeEnabled,
-                      onChanged: (value) => theme.setCarModeEnabled(value),
-                    ),
-                    if (theme.carModeEnabled) ...[
-                      _SettingsDivider(),
-                      _SettingsTile(
-                        icon: Icons.aspect_ratio_rounded,
-                        iconColor: colorScheme.primary,
-                        title: '车机界面缩放',
-                        subtitle: '${theme.carModeScale}x',
-                        onTap: () => _selectCarModeScale(context, theme),
-                      ),
-                    ],
                     _SettingsDivider(),
                     _SettingsSwitchTile(
                       icon: Icons.blur_linear_rounded,

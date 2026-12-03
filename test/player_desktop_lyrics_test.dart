@@ -55,18 +55,13 @@ void main() {
     }
   });
 
-  for (final carMode in [false, true]) {
-    testWidgets('${carMode ? '车机' : '竖屏'}播放页切换桌面歌词只关闭菜单，不移除宿主页面', (
-      tester,
-    ) async {
-      tester.view.physicalSize = carMode
-          ? const Size(1280, 800)
-          : const Size(430, 900);
+  testWidgets('竖屏播放页切换桌面歌词只关闭菜单，不移除宿主页面', (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final theme = ThemeController();
-      await theme.setCarModeEnabled(carMode);
+      await theme.load();
       final client = ApiClient();
       final api = MusicApi(client);
       final auth = AuthController(api, CacheService());
@@ -119,6 +114,5 @@ void main() {
       theme.dispose();
       client.close();
       await tester.pump();
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-  }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

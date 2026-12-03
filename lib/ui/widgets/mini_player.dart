@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
-import '../../controllers/theme_controller.dart';
 import '../pages/player_page.dart';
 import 'favorite_button.dart';
 import 'song_artwork.dart';
@@ -96,13 +95,6 @@ class _MiniPlayerState extends State<MiniPlayer>
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final isLandscape = size.width > size.height;
-    // 仅车机模式隐藏（由左侧播放面板替代）；普通横屏仍显示。
-    if (isLandscape && ThemeController.instance.carModeEnabled) {
-      return const SizedBox.shrink();
-    }
-
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
 
