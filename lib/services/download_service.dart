@@ -77,7 +77,7 @@ class DownloadService {
 
   /// 持久下载目录。
   ///
-  /// Android 优先使用系统公共下载目录（/storage/emulated/0/Download/KA Music），
+  /// Android 优先使用系统公共音乐目录（/storage/emulated/0/Music），
   /// 需要存储权限；其他平台或获取失败时回退到应用文档目录。
   Future<Directory> downloadDir() async {
     try {
@@ -99,7 +99,7 @@ class DownloadService {
         // Android 10 及以下需要 WRITE_EXTERNAL_STORAGE
         final hasPermission = await _requestStoragePermission();
         if (hasPermission) {
-          final dir = Directory('/storage/emulated/0/Download/${AppConfig.downloadDirName}');
+          final dir = Directory('/storage/emulated/0/${AppConfig.downloadDirName}');
           if (!dir.existsSync()) {
             await dir.create(recursive: true);
           }

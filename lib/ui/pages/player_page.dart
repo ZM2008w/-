@@ -32,7 +32,6 @@ import '../widgets/song_action_sheets.dart';
 import '../widgets/toast.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/clickable_artist_text.dart';
-import 'comment_page.dart';
 import 'song_detail_page.dart';
 import 'desktop_lyrics_settings_page.dart';
 
@@ -701,13 +700,6 @@ class _TopBar extends StatelessWidget {
           subtitle: '专辑、发行年份、时长、音源',
           onTap: () => openSongDetailPage(context, song, api: player.api),
         ),
-        if (supportsComments(song))
-          SongSheetAction(
-            icon: Icons.comment_outlined,
-            title: '查看评论',
-            subtitle: '热门 / 最新、楼层回复',
-            onTap: () => openCommentPage(context, song),
-          ),
         if (song.source == SongSource.kugou)
           SongSheetAction(
             icon: Icons.playlist_add_rounded,
@@ -827,8 +819,6 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
                     ),
                   ),
                 ),
-                // 矮屏没有歌词预览区，评论入口同样要保留，否则会找不到。
-                _CommentEntry(player: widget.player, song: widget.song),
               ] else ...[
                 // 常规尺寸：保持原有固定尺寸布局
                 const Spacer(),
@@ -856,7 +846,6 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
                   isPageVisible: widget.isPageVisible,
                 ),
                 if (!compact) const SizedBox(height: 4),
-                _CommentEntry(player: widget.player, song: widget.song),
                 const Spacer(),
               ],
               _Progress(player: widget.player, bright: true),
@@ -906,7 +895,6 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
             compact: true,
           ),
           const SizedBox(height: 2),
-          _CommentEntry(player: widget.player, song: widget.song),
           _Progress(player: widget.player, bright: true, compact: true),
           const SizedBox(height: 2),
           // 控件行最宽约 220dp，小屏上等比缩小到可见区域内，避免横向溢出。
@@ -1426,16 +1414,6 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
                       onPressed: () => _setLyricScale(_lyricScale + 0.1),
                       icon: Icons.text_increase_rounded,
                     ),
-                    // 歌词页也放一个评论入口，避免必须滑回封面页才能看评论。
-                    if (supportsComments(widget.song)) ...[
-                      SizedBox(width: widget.isWatch ? 4 : 8),
-                      _GlassIconButton(
-                        tooltip: '查看评论',
-                        size: widget.isWatch ? 30 : null,
-                        onPressed: () => openCommentPage(context, widget.song),
-                        icon: Icons.comment_outlined,
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -2222,52 +2200,6 @@ class _GlassIconButton extends StatelessWidget {
           onPressed: onPressed,
           icon: Icon(icon, color: color),
         ),
-      ),
-    );
-  }
-}
-
-class _CommentEntry extends StatelessWidget {
-  const _CommentEntry({required this.player, required this.song});
-
-  final PlayerController player;
-  final Song song;
-
-  @override
-  Widget build(BuildContext context) {
-    // 按钮组靠右对齐（用户要求放最右边）；右缘无手势条，不会被遮挡，
-    // 也自然避开了左缘 60px opaque 手势条。
-    return Padding(
-      padding: const EdgeInsets.only(right: 16),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 评论按钮（在左侧）
-            if (supportsComments(song))
-            Tooltip(
-              message: '查看评论',
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  onTap: () => openCommentPage(context, song),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Icon(
-                      Icons.comment_outlined,
-                      size: 22,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-          if (supportsComments(song)) const SizedBox(width: 4),
-        ],
-      ),
       ),
     );
   }
