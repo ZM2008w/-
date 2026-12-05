@@ -24,6 +24,7 @@ import '../services/playback_history_service.dart';
 import '../services/playback_stats_service.dart';
 import '../services/super_lyric_service.dart';
 import '../services/netease_image_provider.dart';
+import '../ui/widgets/toast.dart';
 import 'download_controller.dart';
 import 'local_music_controller.dart';
 
@@ -490,6 +491,10 @@ class PlayerController extends ChangeNotifier {
   bool _wasPlayingAtInterruption = false;
   bool _isAudioInterrupted = false;
   bool _interruptionRequiresPause = false;
+  /// 最近一次打断开始的时间：给「打断期间禁止起播」加超时兜底。
+  DateTime? _interruptionBeganAt;
+  /// 自动切歌被临时条件挡下时的重试定时器。
+  Timer? _completionRetryTimer;
   bool _resumeBlockedByDisconnect = false;
   int _autoResumeSerial = 0;
   int _playbackIntentSerial = 0;
@@ -853,6 +858,7 @@ class PlayerController extends ChangeNotifier {
   int _beginSourceChange({required int? playbackIntent}) {
     _pendingPlaybackIntent = playbackIntent;
     _completionFallbackTimer?.cancel();
+    _completionRetryTimer?.cancel();
     isPreparing = true;
     _isChangingSource = true;
     return ++_playRequestSerial;
@@ -893,7 +899,7 @@ class PlayerController extends ChangeNotifier {
     if ((expectedRequest != null && expectedRequest != _playRequestSerial) ||
         expectedIntent != _playbackIntentSerial ||
         _resumeBlockedByDisconnect ||
-        (_interruptionRequiresPause &&
+        (_interruptionHoldActive &&
             audioInterruptionEnabled &&
             !allowDuringInterruption)) {
       return;
@@ -1489,7 +1495,108 @@ class PlayerController extends ChangeNotifier {
         await _audioHandler.seek(Duration.zero);
         _completedPlayRequest = null;
       }
-      await _startPlayback(expectedIntent: intentSerial);
+      // 后台驻留过久后，音频引擎上的音源可能已被系统回收：
+      // processingState 落回 idle，或者引擎里挂的已经不是当前歌曲。
+      // 这种情况下直接 play() 既不出声也不抛错，表现就是「点了没反应」；
+      // 而切下一首会走 playSong -> loadSong 重新设源，所以是好的。
+      final needsReload =
+          audioPlayer.processingState == ProcessingState.idle ||
+          !identical(_audioHandler.loadedSong, currentSong);
+      // 上一次切歌若被中途取消，可能留下 0 音量，恢复后再起播。
+      await _setSwitchMuted(false);
+      var started = false;
+      try {
+        if (!needsReload) {
+          await _startPlayback(
+            expectedIntent: intentSerial,
+            allowDuringInterruption: true,
+          );
+          started = audioPlayer.playing;
+        }
+      } catch (error) {
+        debugPrint('[KA Music][playback] manual play failed: $error');
+      }
+      if (!started) {
+        // 兜底：重新加载音源再起播（覆盖音源失效、会话被系统重置等情况）。
+        started = await _reloadAndPlayCurrentSong(intentSerial);
+      }
+      if (!started) {
+        errorMessage = '无法开始播放，请稍后重试';
+        notifyListeners();
+        Toast.error('无法开始播放，请稍后重试');
+      }
+    }
+  }
+
+  /// 把 [currentSong] 重新加载到音频引擎上并起播，保留暂停时的进度。
+  ///
+  /// 用于「引擎音源已被系统回收」的场景：后台驻留较久后 just_audio 的
+  /// [AudioPlayer] 可能回到 [ProcessingState.idle]，此时 [AudioPlayer.play]
+  /// 既不出声也不抛错，必须重新 setUrl 才能恢复。
+  /// 返回是否成功起播。
+  Future<bool> _reloadAndPlayCurrentSong(int intentSerial) async {
+    final song = currentSong;
+    if (song == null) return false;
+    var resumeAt = _resumePosition ?? smoothPosition;
+    // 已经是结尾的进度不要续播，否则重新起播会立刻又判成播放完成。
+    if (duration > Duration.zero && resumeAt >= duration) {
+      resumeAt = Duration.zero;
+    }
+    final requestSerial = _beginSourceChange(playbackIntent: intentSerial);
+    String? networkUrl;
+    try {
+      String url;
+      final local = await downloadController?.localPathFor(song, audioQuality);
+      if (requestSerial != _playRequestSerial) return false;
+      if (local != null) {
+        url = local;
+      } else if (song.source == SongSource.local) {
+        url = song.id;
+      } else {
+        final playUrl = await _resolvePlayUrl(song);
+        if (requestSerial != _playRequestSerial) return false;
+        if (playUrl.url.isEmpty) {
+          throw Exception('这首歌暂时没有可播放地址');
+        }
+        url = playUrl.url;
+        networkUrl = playUrl.url;
+      }
+      await _serializeSourceChange(() async {
+        if (requestSerial != _playRequestSerial) return;
+        await _audioHandler.loadSong(
+          song: song,
+          url: url,
+          queueSongs: queue,
+          queueIndex: currentIndex,
+        );
+        if (requestSerial != _playRequestSerial) return;
+        _resumePosition = null;
+        if (resumeAt > Duration.zero) {
+          final target = _clampPosition(resumeAt);
+          await _audioHandler.seek(target);
+          _setPositionBase(target, playing: false);
+        }
+        await _setSwitchMuted(false);
+        if (requestSerial != _playRequestSerial) return;
+        await _startPlayback(
+          expectedIntent: intentSerial,
+          expectedRequest: requestSerial,
+          allowDuringInterruption: true,
+        );
+      });
+      if (requestSerial != _playRequestSerial) return false;
+      if (!audioPlayer.playing) return false;
+      if (networkUrl != null) {
+        _schedulePlayCache(song, audioQuality, networkUrl);
+      }
+      return true;
+    } catch (error) {
+      if (requestSerial == _playRequestSerial) {
+        debugPrint('[KA Music][playback] reload-and-play failed: $error');
+      }
+      return false;
+    } finally {
+      _finishSourceChange(requestSerial);
     }
   }
 
@@ -1637,18 +1744,51 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _maybeHandleNativeCompletion() {
-    if (audioPlayer.processingState == ProcessingState.completed) {
-      unawaited(_handleCompleted());
+    if (audioPlayer.processingState != ProcessingState.completed) return;
+    if (!_canHandleCompletion) {
+      debugPrint(
+        '[KA Music][playback] completion-skipped '
+        'changing=$_isChangingSource playing=${audioPlayer.playing} '
+        'preparing=$isPreparing completedReq=$_completedPlayRequest '
+        'req=$_playRequestSerial disconnect=$_resumeBlockedByDisconnect '
+        'interruptHold=$_interruptionHoldActive '
+        'sameSong=${identical(_audioHandler.loadedSong, currentSong)}',
+      );
+      // 只被「打断拦截」挡住时，等拦截过期后再补一次自动切歌。
+      if (_interruptionHoldActive && _completionRetryTimer?.isActive != true) {
+        _completionRetryTimer = Timer(const Duration(seconds: 2), () {
+          _maybeHandleNativeCompletion();
+        });
+      }
+      return;
     }
+    unawaited(_handleCompleted());
+  }
+
+  /// 「打断期间禁止起播」的标记多久后自动失效。
+  ///
+  /// 打断结束事件在部分机型上会丢失（尤其应用被冻结在后台时），
+  /// 若一直按 true 处理，播放、自动切歌都会静默失效。真实打断不会持续
+  /// 这么久，超过这个时长一律视为标记已过期。
+  static const _interruptionHoldTimeout = Duration(minutes: 2);
+
+  bool get _interruptionHoldActive {
+    if (!_interruptionRequiresPause) return false;
+    final began = _interruptionBeganAt;
+    if (began == null) return false;
+    return DateTime.now().difference(began) < _interruptionHoldTimeout;
   }
 
   bool get _canHandleCompletion =>
       !_isChangingSource &&
       _handlingCompletionRequest != _playRequestSerial &&
       _completedPlayRequest != _playRequestSerial &&
-      audioPlayer.playing &&
+      // 播放结束瞬间 playing 可能已经被底层翻成 false，此时仍然必须自动切歌，
+      // 所以只要 processingState 已经是 completed 就不再要求 playing。
+      (audioPlayer.processingState == ProcessingState.completed ||
+          audioPlayer.playing) &&
       !_resumeBlockedByDisconnect &&
-      !(_interruptionRequiresPause && audioInterruptionEnabled) &&
+      !(_interruptionHoldActive && audioInterruptionEnabled) &&
       currentSong != null &&
       identical(_audioHandler.loadedSong, currentSong);
 
@@ -1880,6 +2020,7 @@ class PlayerController extends ChangeNotifier {
           // 音频焦点丢失可能没有单独的 duck 结束事件。
           _restoreDuckedVolume();
           _interruptionRequiresPause = true;
+          _interruptionBeganAt = DateTime.now();
           if (audioInterruptionEnabled) {
             unawaited(_audioHandler.pause(userInitiated: false));
           } else if (_wasPlayingAtInterruption) {
@@ -1893,6 +2034,7 @@ class PlayerController extends ChangeNotifier {
           _wasPlayingAtInterruption = false;
           _isAudioInterrupted = false;
           _interruptionRequiresPause = false;
+          _interruptionBeganAt = null;
           _restoreDuckedVolume();
           if (event.type != AudioInterruptionType.duck &&
               audioInterruptionEnabled &&
@@ -1985,6 +2127,12 @@ class PlayerController extends ChangeNotifier {
   void _handleManualPlay() {
     _cancelAutomaticResume();
     _resumeBlockedByDisconnect = false;
+    // 打断（来电、其它 App 抢占焦点）期间会置起「必须保持暂停」，
+    // 正常应等打断结束事件来清除。但应用在后台时这个结束事件有可能
+    // 收不到，标记就一直挂着，_startPlayback 会静默 return，
+    // 表现为用户点播放、点下一首都没有声音。用户显式操作时强制解除。
+    _interruptionRequiresPause = false;
+    _interruptionBeganAt = null;
     _restoreDuckedVolume();
   }
 
@@ -3068,6 +3216,7 @@ class PlayerController extends ChangeNotifier {
     _becomingNoisySub?.cancel();
     _devicesSub?.cancel();
     _completionFallbackTimer?.cancel();
+    _completionRetryTimer?.cancel();
     unawaited(
       _audioEffects.configureEqualizer(
         audioSessionId:
