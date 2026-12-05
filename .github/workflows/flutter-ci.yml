@@ -137,16 +137,32 @@ jobs:
           path: ~/.android/debug.keystore
           key: android-debug-keystore-v1
 
+      # --split-debug-info：把调试符号（行号表）从 libapp.so 里抽出来单独存，
+      # 包体因此再小一点。抽出来的文件放在 build/symbols/，不影响功能，
+      # 只是以后打崩溃栈时需要它才能还原成"哪个文件第几行"。
+      # 注意：这不是 --obfuscate，类名函数名保持原样，MT 里照旧能看能改。
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --split-debug-info=build/symbols
 
       - name: Show artifact info
         run: |
           ls -lh build/app/outputs/flutter-apk/
+          ls -lh build/symbols/ || true
+          du -h build/app/outputs/flutter-apk/app-release.apk
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           if [[ -n "$APKSIGNER" ]]; then
             "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk || true
           fi
+
+      # 符号文件存到 GitHub 的 artifact 里，不占手机空间。
+      # 单独存一份，30 天保留，需要查崩溃栈时下载下来用 flutter symbolize 还原。
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: kgka-music-symbols
+          path: build/symbols/
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
