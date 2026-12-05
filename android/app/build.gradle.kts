@@ -93,6 +93,22 @@ android {
             isMinifyEnabled = false
         }
     }
+
+    // === 体积优化：把 .so 压缩进 APK ===
+    // AGP 3.6 之后默认把 native 库（libflutter.so 引擎、libapp.so 自己的 Dart 代码）
+    // 以不压缩形式塞进 APK，安装时直接映射加载：启动快，但包大。
+    // useLegacyPackaging = true 退回"deflate 压缩进包"的老行为，通常能压掉 40% 左右，
+    // 是这份包里最大的一块体积来源。
+    // 代价只有两个，都不影响功能：
+    //   1) 安装/升级时系统要先解压到 /data/app/.../lib/arm64，安装多等几秒，
+    //      装完后手机上实际占用反而更大（压缩包 + 解压副本同时存在）。
+    //   2) 解压只发生一次，之后每次启动读的都是解压好的那份，不会重复解压。
+    // 想恢复原样：把下面这段整块删掉即可。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 kotlin {
     compilerOptions {
