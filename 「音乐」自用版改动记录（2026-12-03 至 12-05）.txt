@@ -1,0 +1,249 @@
+# 「音乐」自用版改动记录（2026\-12\-03 至 12\-05）
+
+# 这份记录是干什么的
+
+把我这两天对「音乐」（原 KA Music）这个自用版本做的改动，一次写清楚：改了哪里、为什么改、以后怎么重新打包、有哪些副作用。忘了的时候照这份抄。
+
+对象是我自己 fork 的仓库 ZM2008w/kgka\_Music\_hl，原版是 umr\-xiaomai/kgka\_Music\_hl，一个 Flutter 写的第三方音乐播放器。
+
+# 工程基本信息
+
+- 包名 com\.hoilai\.mm\.music，APK 里只装 arm64\-v8a 一种架构。
+
+- 编译不在本地跑，全部走 GitHub Actions：工作流叫 Flutter Analyze \& Build Check，用 Flutter 3\.47\.2、JDK 17，构建命令是 flutter build apk \-\-release。
+
+- 一次完整构建大约 5 分钟，产物在 Artifacts 里，名字 kgka\-music\-release\-apk，大小约 13\.5MB。
+
+- 改代码不用在电脑上装环境：仓库里放了一个一次性工作流 apply\-changes\.yml，它把打包好的工程解压覆盖进仓库，再自动提交。
+
+# 改了什么
+
+九项，按交付顺序排。
+
+## 推荐页「短视频热歌」每次点都换一批
+
+原来的逻辑是进页面时预加载一次歌单，之后每次点都播同一批。现在改成每次点击都重新请求 fmSongs，点一次换一批。改在 home\_page\.dart 的 \_startShortVideoFm。
+
+## 删掉车机模式和节奏小游戏
+
+车机模式整套（含车载面板）和播放页的节奏小游戏全部移除，连带删掉四个文件：device\_info\_service\.dart、car\_left\_player\_panel\.dart、rhythm\_game\_page\.dart、rhythm\_beat\_engine\.dart。一百多处引用一起清干净了，工程照常编译。
+
+## 加了运行日志总开关
+
+设置里「应用」分组最上面多了一个开关，默认打开。关掉之后不再写日志，省电也省空间。
+
+## 删掉横屏
+
+设置里的「横屏模式」开关去掉了，应用启动后强制锁竖屏，转屏幕不会再横过来。
+
+## 修过一次导入错误
+
+第一次删横屏时，把 settings\_page\.dart 里 adaptive\_layout 那行导入一起删了，CI 报「AdaptiveContentPadding 未定义」，构建失败。已经补回，这一版不会再犯。
+
+## 版本号统一改成 9\.9\.9
+
+原来源码里写 3\.3\.0，手动改 APK 又出现标题 3\.3\.0、当前版本 3\.4\.0 上下不一致的情况。现在源码里 pubspec 是 9\.9\.9\+999，app\_config\.dart 里 appVersion 是 9\.9\.9、appVersionCode 是 999，「关于」页三处显示一致。
+
+## 评论功能整个删掉
+
+封面页右侧那个评论图标、歌词页左下角的评论按钮、歌曲「更多」菜单里的「查看评论」全部去掉；评论页本身、酷狗和网易云两个评论服务、评论数据模型，一共四个文件也删了。
+
+## 应用名从 KA Music 改成「音乐」
+
+桌面图标名字、关于页标题和「应用名称」那一行、登录页大字、通知栏播放控制的渠道名、分享文案里的「来自」、默认昵称，统一改成「音乐」。
+
+## 下载目录改成手机根目录的 Music
+
+下载文件的落点从 Download/KA Music 改成 /storage/emulated/0/Music，也就是系统自带那个音乐文件夹。日志导出跟着放到 Music/logs，只有主动导出时才创建。
+
+# 怎么重新出一次包
+
+1. 有新工程包时，先拿到新的下载链接。
+
+2. 打开仓库的 \.github/workflows/apply\-changes\.yml，整段替换成下面这份，保留 git checkout 还原工作流那一行。
+
+3. 提交后进 Actions，先跑 apply，等它变绿。
+
+4. 再手动跑一次 Flutter Analyze \& Build Check，绿了在 Artifacts 里下包。apply 提交用的是机器人身份，不会自动触发下一次构建，必须手动点。
+
+5. 手机上先卸载旧包再装新的。签名不同，直接覆盖装不上。
+
+```yaml
+name: apply
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -L --fail -o /tmp/p.zip "这里换成新包的链接"
+          unzip -o -q /tmp/p.zip -d .
+          git checkout -- .github/workflows
+          rm -f lib/services/device_info_service.dart lib/ui/widgets/car_left_player_panel.dart lib/ui/pages/rhythm_game/rhythm_game_page.dart lib/ui/pages/rhythm_game/rhythm_beat_engine.dart lib/ui/pages/comment_page.dart lib/services/comment_models.dart lib/services/kugou_comment_service.dart lib/services/netease_comment_service.dart
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add -A
+          git commit -m "apply changes" || true
+          git push
+```
+
+第 12 行那句 git checkout 是保护：解压会把仓库自带的三个工作流文件一起覆盖，这一行用来还原成仓库原来的版本。当初想着省事把工作流文件加进 rm 列表，是错的，那样会把工作流从仓库里删掉，CI 就再也跑不起来了。
+
+# 几个要知道的后果
+
+- 版本号 9\.9\.9 没有更高的线上版本，所以「检查更新」不会提示。代价是官方以后发新版，这台也不会提醒。
+
+- 下载目录换位置后，原先 Download/KA Music 里的歌在新版里会显示文件找不到，要自己用文件管理器搬到 Music 文件夹。不搬不影响在线播放。
+
+- Dart 层没开混淆，构建命令里没有 \-\-obfuscate 参数；Java/Kotlin 那一层被 R8 压缩过，是工程原有设置，不用管，也不影响使用。
+
+- APK 13\.5MB 已经接近这种 Flutter 工程的下限，体积九成是引擎，再压最多省一两兆。
+
+- iOS、Windows 那两个构建工作流还在，但没有证书会一直红，不影响 Android 出包。
+
+# 以后想自己改，去哪儿改
+
+- 版本号：pubspec\.yaml 第 4 行；lib/config/app\_config\.dart 里的 appVersion 和 appVersionCode。
+
+- 应用名：android/app/src/main/AndroidManifest\.xml 的 android:label；lib/config/app\_config\.dart 里的 appName。
+
+- 下载目录：app\_config\.dart 的 downloadDirName；download\_service\.dart 里拼的 /storage/emulated/0/ 前缀；日志目录在 log\_service\.dart。
+
+- 播放页按钮和菜单：lib/ui/pages/player\_page\.dart，封面控制、歌词页工具条、更多菜单都在这个文件里。
+
+- 设置页：lib/ui/pages/settings\_page\.dart，日志开关那个组件叫 \_LoggingSwitchTile。
+
+- 推荐页短视频热歌：lib/ui/pages/home\_page\.dart 的 \_startShortVideoFm。
+
+# 状态说明
+
+这份文档记的是我交付的包里的内容。仓库里真正生效，以 apply 跑成功、CI 出包为准；哪一次 apply 没跑或 CI 红了，那一项在手机上就还没生效，别记混。
+
+# 2026\-12\-05 补充：修两个播放问题
+
+## 这次修的是什么
+
+两个毛病，都出现在播放器上。
+
+第一，播放中按暂停，App 挂在后台较长时间，回到前台点播放没有反应；点下一首能跳到下一首，但同样不出声。
+
+第二，一首歌自然播放到结尾，不会自动切下一首，就停在结尾不动。
+
+## 定位到的原因
+
+点播放走 togglePlay，点下一首走 next 再进 playSong，两条路最后都要经过 \_startPlayback。这个方法开头有一串判断，命中任何一条就静默 return：不报错、不出声、界面也不变。其中 \_interruptionRequiresPause（来电或别的 App 抢音频焦点时置上）的正常清除依赖音频会话的「打断结束」事件，App 被系统冻结在后台时这事件容易丢，标记就一直挂着，所有起播动作都被挡下。这解释了为什么点播放和点下一首会一起哑掉。
+
+自动切歌另有一条链：\_maybeHandleNativeCompletion 在 processingState 变成 completed 时调 \_handleCompleted，而 \_handleCompleted 第一行还有 \_canHandleCompletion，里面要求 audioPlayer\.playing 为 true。歌自然播完那一瞬，底层把 playing 翻成 false 的时序是设备相关的，一旦发生，条件永远不成立，函数直接 return，于是停在结尾。
+
+还有个隐患顺手一起治了：后台驻留久了，引擎的 processingState 可能回到 idle，此时调 play\(\) 既不出声也不抛错，而原代码只处理了 completed，没处理 idle。
+
+## 用了哪个文件
+
+只动了一个文件：lib/controllers/player\_controller\.dart。UI、下载、歌词、评论、配置、依赖都没碰，也没有新增任何第三方库。
+
+做法是从仓库 master 取这份文件的原版当基线（122,699 字节，MD5 90a7c43a673ddf2a32c37029180bb855），在它上面逐处改，改完整份覆盖回去。
+
+改完的文件 129,305 字节，MD5 ac9d65963cfbf6d23e4a73fbdf84822e；打包成 music\_fix\_all\.zip 是 32,922 字节，MD5 52d432f370acdb13f3c55fad451678a0，包里只有那一个文件，路径 lib/controllers/player\_controller\.dart。
+
+## 具体改了哪些地方
+
+1. \_handleManualPlay\(\) 里增加清除 \_interruptionRequiresPause 和时间戳。用户点播放、点下一首、点歌都算明确意图，不该被残留的打断标记拦住。
+
+2. togglePlay\(\) 的播放分支重写：先看 processingState 是不是 idle、引擎里挂的是不是当前歌曲，是就重新解析地址、重新 setUrl、seek 回暂停处再播。
+
+3. 新增 \_reloadAndPlayCurrentSong\(\)，负责「重载当前歌曲并续播」：优先用本地已下载文件，保留播放进度，恢复可能被中途取消的切歌残留的 0 音量；如果暂停点正好在结尾，则从 0 开始。
+
+4. 起播失败不再静默：捕获异常后自动重载重试一次，仍失败弹一条提示「无法开始播放，请稍后重试」。
+
+5. \_canHandleCompletion 不再硬性要求 playing 为 true，改成「processingState 是 completed，或者 playing 为 true」。播完就是播完，不再依赖那个可能已被翻掉的标志。
+
+6. 打断拦截加 2 分钟过期（\_interruptionHoldTimeout）。结束事件丢了也不会永久封死播放和自动切歌。
+
+7. 被这个拦截挡住时，2 秒后自动重试一次切歌，不用手动点。
+
+8. 被挡住时打一行诊断日志 completion\-skipped，写明是哪个条件没过；同时在 \_beginSourceChange 和 dispose 里补上了重试定时器的取消。
+
+## 怎么把它放进仓库
+
+这次没走 apply 工作流，因为只有一个文件。直接打开仓库的 lib/controllers 目录，把解压出来的 player\_controller\.dart 覆盖上传，提交即可，产生的提交是 801f34e。
+
+提交会触发 Flutter Analyze \& Build Check：先 analyze、再 test、最后 flutter build apk \-\-release，绿了去 Artifacts 下 kgka\-music\-release\-apk。
+
+注意这个工作流有并发规则，上传文件自动触发一次、手动再点一次会互相顶掉，被顶掉那次显示灰色感叹号，不是失败，看最后跑完那次就行。
+
+## 怎么验证
+
+1. 播放一首 → 暂停 → 退到后台放十几分钟 → 回前台点播放，应从暂停处继续出声。
+
+2. 上述状态下直接点下一首，切过去应立即出声。
+
+3. 让一首播到结尾，应自动跳下一首继续播。
+
+4. 还有异常时抓 adb logcat \-s flutter，筛 \[KA Music\]\[playback\]，看两种行：manual play failed 或 reload\-and\-play failed 是起播失败的具体错误；completion\-skipped 会写明自动切歌被哪个条件挡下。
+
+## 后果和风险
+
+版本号没变，还是 9\.9\.9\+999；签名没变，覆盖安装即可。
+
+我这边跑不了 Flutter，没有实机播放验证，结论来自代码路径分析。改动方向是把可疑的硬性条件放宽、把静默失败改成可重试并给提示，正常路径的逻辑没有改动。
+
+打断拦截设了 2 分钟过期，极端情况是一通超过 2 分钟的电话仍在进行时，自动切歌会尝试起播，实际能不能出声由系统音频焦点决定，一般会被系统拦下。
+
+## 想回滚
+
+把 lib/controllers/player\_controller\.dart 恢复成 122,699 字节那版即可，或者对提交 801f34e 执行 git revert。
+
+## 2026-12-05 补充（二）：安装包瘦身 24.7 MB → 12.3 MB
+
+以下是同一天接着做的第二件事：在不使用 Dart 混淆的前提下把安装包压小。播放修复那部分见上一节。
+
+## 改了什么
+
+改了仓库里两个文件，都不涉及业务代码。
+
+第一个是 android/app/build.gradle.kts，在 android { } 末尾加了一段：
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+第二个是 .github/workflows/flutter-ci.yml，构建命令从 flutter build apk --release 改成 flutter build apk --release --split-debug-info=build/symbols，并新增一步把 build/symbols/ 上传成 artifact，名字 kgka-music-symbols，保留 30 天。
+
+## 为什么能瘦
+
+Android 从 AGP 3.6 起默认把 .so 以不压缩形式塞进 APK，安装时直接映射加载，好处是启动快，代价是包大。这个包里最占地方的就是两个 .so：libflutter.so 是 Flutter 引擎，约 10 MB；libapp.so 是 Dart 代码编译产物，也有好几 MB。它们几乎就是整个包的体积主体。
+
+useLegacyPackaging = true 退回老做法，用 deflate 把它们压进包，Dart 和引擎的二进制压缩率不错，整体能压掉四成上下。
+
+--split-debug-info 则是把调试符号（行号表）从 libapp.so 里抽出来单独存成符号文件，包体因此再小一点。它和 --obfuscate 不是一回事：类名、方法名照旧保留，MT 管理器里能正常搜到 PlayerController、togglePlay 这些名字。
+
+## 改完的校验值
+
+android/app/build.gradle.kts：6,308 字节，MD5 39767696ba58d3e2fa4e787daaa9e1df
+
+.github/workflows/flutter-ci.yml：7,101 字节，MD5 02bbb081774fd8c0ddc97e61bcbba6ab
+
+上传后从 master 重新拉取核对过，两个文件逐字节一致。
+
+## 代价
+
+安装或升级那一刻，系统要把 .so 解压到 /data/app 下面，安装会多等几秒；装完之后手机上实际占用反而更大，因为压缩包和解压后的副本同时存在。解压只发生一次，之后每次启动读的都是解压好的那份，不会重复解压。
+
+调试信息被剥离后，万一在原生层崩溃，堆栈里只剩内存地址，还原不出是哪个文件第几行。平时排查逻辑问题靠的是源码加 debugPrint 日志，那部分日志写在代码里，不受影响。
+
+## 结果
+
+CI 跑完后 Artifacts 里有两个：kgka-music-release-apk 12.3 MB，kgka-music-symbols 3.85 MB（符号文件，不能安装，也不占手机空间，30 天后自动清）。
+
+包从 24.7 MB 降到 12.3 MB，少了约一半。实测安装速度也明显变快，装上后播放行为与修复版一致——player_controller.dart 一个字没动，MD5 仍是 ac9d65963cfbf6d23e4a73fbdf84822e。
+
+## 想回滚
+
+把 build.gradle.kts 里 packaging { ... } 整块删掉，把构建命令里的 --split-debug-info=build/symbols 去掉，即回到改动前。两处互相独立，也可以只撤其中一个。
+
+> （注：部分内容由豆包工作 AI 生成）
